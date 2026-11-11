@@ -11,7 +11,7 @@ public class UserRepository implements Repository<User> {
     private final List<User> users = new ArrayList<>();
 
     @Override
-    public User findById(long id) {
+    public synchronized User findById(long id) {
         for (User user : users) {
             if (user.id == id) {
                 return user;
@@ -20,35 +20,44 @@ public class UserRepository implements Repository<User> {
         return null;
     }
 
-    public User signUp(String username, String password) {
-        if (username == null) throw new IllegalArgumentException("Missing username.");
-        if (password == null) throw new IllegalArgumentException("Missing password.");
+    private User findByUsername(String username) {
         for (User user : users) {
             if (username.equals(user.getUsername())) {
-                throw new IllegalArgumentException("Duplicate username.");
-            }
-        }
-        final User user = new User(username, password, counter.getAndIncrement());
-        users.add(user);
-        return user;
-    }
-
-    public User logIn(String username, String password) {
-        if (username == null) throw new IllegalArgumentException("Missing username.");
-        if (password == null) throw new IllegalArgumentException("Missing password.");
-        for (User user : users) {
-            if (username.equals(user.getUsername())) {
-                if (user.correctPassword(password)) {
-                    return user;
-                }
-                throw new IllegalArgumentException("Incorrect password.");
+                return user;
             }
         }
         return null;
     }
 
+    private static void validate(String username, String password) {
+        if (username == null || username.isEmpty()) throw new IllegalArgumentException("Missing username.");
+        if (password == null || password.isEmpty()) throw new IllegalArgumentException("Missing password.");
+    }
+
+    public synchronized User signUp(String username, String password) {
+        validate(username, password);
+        if (findByUsername(username) != null) return null;
+        final User user = new User(username, password, counter.getAndIncrement());
+        users.add(user);
+        return user;
+    }
+
+    public synchronized User logIn(String username, String password) {
+        validate(username, password);
+        final User user = findByUsername(username);
+        if (user == null || !user.correctPassword(password)) return null;
+        return user;
+    }
+
+    public synchronized User updateUser(User user, String username, String password) {
+        validate(username, password);
+        final User existing = findByUsername(username);
+        if (existing != null && existing.id != user.id) return null;
+        return user.update(username, password);
+    }
+
     @Override
-    public User insert(User entity) {
+    public synchronized User insert(User entity) {
         for (User user : users) {
             if (user.id == entity.id) {
                 return null;
@@ -59,7 +68,7 @@ public class UserRepository implements Repository<User> {
     }
 
     @Override
-    public User update(User entity) {
+    public synchronized User update(User entity) {
         for (User user : users) {
             if (user.id == entity.id) {
                 return user.update(entity);
@@ -69,7 +78,7 @@ public class UserRepository implements Repository<User> {
     }
 
     @Override
-    public User delete(User entity) {
+    public synchronized User delete(User entity) {
         for (User user : users) {
             if (user.id == entity.id) {
                 users.remove(user);

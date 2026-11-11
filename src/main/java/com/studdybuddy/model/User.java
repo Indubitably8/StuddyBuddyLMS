@@ -1,5 +1,7 @@
 package com.studdybuddy.model;
 
+import com.google.gson.JsonObject;
+
 public class User {
     public final long id;
     private String username;
@@ -11,17 +13,28 @@ public class User {
         this.id = id;
     }
 
-    public User update(User entity) {
-        username = entity.username;
-        password = entity.password;
+    public synchronized User update(String username, String password) {
+        this.username = username;
+        this.password = password;
         return this;
     }
 
-    public String getUsername() {
+    public User update(User entity) {
+        return update(entity.username, entity.password);
+    }
+
+    public synchronized String getUsername() {
         return username;
     }
 
-    public boolean correctPassword(String password) {
+    public synchronized boolean correctPassword(String password) {
         return this.password.equals(password);
+    }
+
+    public synchronized JsonObject toJson() {
+        final JsonObject json = new JsonObject();
+        json.addProperty("id", id);
+        json.addProperty("username", username);
+        return json;
     }
 }
