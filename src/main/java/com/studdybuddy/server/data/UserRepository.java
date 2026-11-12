@@ -1,0 +1,90 @@
+package com.studdybuddy.server.data;
+
+import com.studdybuddy.model.User;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class UserRepository implements Repository<User> {
+    private final AtomicInteger counter = new AtomicInteger(0);
+    private final List<User> users = new ArrayList<>();
+
+    @Override
+    public synchronized User findById(long id) {
+        for (User user : users) {
+            if (user.id == id) {
+                return user;
+            }
+        }
+        return null;
+    }
+
+    private User findByUsername(String username) {
+        for (User user : users) {
+            if (username.equals(user.getUsername())) {
+                return user;
+            }
+        }
+        return null;
+    }
+
+    private static void validate(String username, String password) {
+        if (username == null || username.isEmpty()) throw new IllegalArgumentException("Missing username.");
+        if (password == null || password.isEmpty()) throw new IllegalArgumentException("Missing password.");
+    }
+
+    public synchronized User signUp(String username, String password) {
+        validate(username, password);
+        if (findByUsername(username) != null) return null;
+        final User user = new User(username, password, counter.getAndIncrement());
+        users.add(user);
+        return user;
+    }
+
+    public synchronized User logIn(String username, String password) {
+        validate(username, password);
+        final User user = findByUsername(username);
+        if (user == null || !user.correctPassword(password)) return null;
+        return user;
+    }
+
+    public synchronized User updateUser(User user, String username, String password) {
+        validate(username, password);
+        final User existing = findByUsername(username);
+        if (existing != null && existing.id != user.id) return null;
+        return user.update(username, password);
+    }
+
+    @Override
+    public synchronized User insert(User entity) {
+        for (User user : users) {
+            if (user.id == entity.id) {
+                return null;
+            }
+        }
+        users.add(entity);
+        return entity;
+    }
+
+    @Override
+    public synchronized User update(User entity) {
+        for (User user : users) {
+            if (user.id == entity.id) {
+                return user.update(entity);
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public synchronized User delete(User entity) {
+        for (User user : users) {
+            if (user.id == entity.id) {
+                users.remove(user);
+                return user;
+            }
+        }
+        return null;
+    }
+}
