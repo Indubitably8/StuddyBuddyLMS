@@ -1,5 +1,6 @@
 package com.studdybuddy.protocol;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 
@@ -15,5 +16,37 @@ public record Request(int requestId, Command command, JsonElement data) implemen
 
     public Request(Command command, JsonElement data) {
         this(ID_GENERATOR.getAndIncrement(), command, data);
+    }
+
+    public JsonElement field(String name) {
+        final JsonElement value = tryField(name);
+        if (value == null) throw new IllegalArgumentException("Missing " + name + ".");
+        return value;
+    }
+
+    public JsonElement tryField(String name) {
+        if (!data.isJsonObject()) return null;
+        final JsonElement value = data.getAsJsonObject().get(name);
+        if (value == null || value.isJsonNull()) return null;
+        if (!value.isJsonPrimitive()) throw new IllegalArgumentException("Invalid " + name + ".");
+        return value;
+    }
+
+    public JsonArray array(String name) {
+        final JsonArray value = tryArray(name);
+        if (value == null) throw new IllegalArgumentException("Missing " + name + ".");
+        return value;
+    }
+
+    public JsonArray tryArray(String name) {
+        if (!data.isJsonObject()) return null;
+        final JsonElement value = data.getAsJsonObject().get(name);
+        if (value == null || value.isJsonNull()) return null;
+        if (!value.isJsonArray()) throw new IllegalArgumentException("Invalid " + name + ".");
+        return value.getAsJsonArray();
+    }
+
+    public Response notLoggedIn() {
+        return Response.error(this, Status.UNAUTHORIZED, "You are not logged in.");
     }
 }

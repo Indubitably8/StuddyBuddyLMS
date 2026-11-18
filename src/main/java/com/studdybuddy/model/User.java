@@ -14,8 +14,8 @@ public class User {
     }
 
     public synchronized User update(String username, String password) {
-        this.username = username;
-        this.password = password;
+        if (username != null) this.username = username;
+        if (password != null) this.password = password;
         return this;
     }
 

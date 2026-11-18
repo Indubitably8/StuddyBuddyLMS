@@ -4,10 +4,10 @@ import com.studdybuddy.model.User;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class UserRepository implements Repository<User> {
-    private final AtomicInteger counter = new AtomicInteger(0);
+    private final AtomicLong ID_GENERATOR = new AtomicLong(0);
     private final List<User> users = new ArrayList<>();
 
     @Override
@@ -20,7 +20,7 @@ public class UserRepository implements Repository<User> {
         return null;
     }
 
-    private User findByUsername(String username) {
+    public synchronized User findByUsername(String username) {
         for (User user : users) {
             if (username.equals(user.getUsername())) {
                 return user;
@@ -37,7 +37,7 @@ public class UserRepository implements Repository<User> {
     public synchronized User signUp(String username, String password) {
         validate(username, password);
         if (findByUsername(username) != null) return null;
-        final User user = new User(username, password, counter.getAndIncrement());
+        final User user = new User(username, password, ID_GENERATOR.getAndIncrement());
         users.add(user);
         return user;
     }

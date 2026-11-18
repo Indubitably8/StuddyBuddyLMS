@@ -26,36 +26,38 @@ public enum Command {
     SELECT_ORG_MEMBER(16, "Select Organization Member"),
     UPDATE_ORG_MEMBER(17, "Update Organization Member"),
     DELETE_ORG_MEMBER(18, "Delete Organization Member"),
+    ACCEPT_ORG_MEMBERSHIP(19, "Accept Organization Membership"),
 
-    INSERT_COURSE(19, "Insert Course"),
-    SELECT_COURSE(20, "Select Course"),
-    UPDATE_COURSE(21, "Update Course"),
-    DELETE_COURSE(22, "Delete Course"),
+    INSERT_COURSE(20, "Insert Course"),
+    SELECT_COURSE(21, "Select Course"),
+    UPDATE_COURSE(22, "Update Course"),
+    DELETE_COURSE(23, "Delete Course"),
 
-    INSERT_COURSE_MEMBER(23, "Insert Course Member"),
-    SELECT_COURSE_MEMBER(24, "Select Course Member"),
-    UPDATE_COURSE_MEMBER(25, "Update Course Member"),
-    DELETE_COURSE_MEMBER(26, "Delete Course Member"),
+    INSERT_COURSE_MEMBER(24, "Insert Course Member"),
+    SELECT_COURSE_MEMBER(25, "Select Course Member"),
+    UPDATE_COURSE_MEMBER(26, "Update Course Member"),
+    DELETE_COURSE_MEMBER(27, "Delete Course Member"),
+    ACCEPT_COURSE_MEMBERSHIP(28, "Accept Course Membership"),
 
-    INSERT_ASSIGNMENT(27, "Insert Assignment"),
-    SELECT_ASSIGNMENT(28, "Select Assignment"),
-    UPDATE_ASSIGNMENT(29, "Update Assignment"),
-    DELETE_ASSIGNMENT(30, "Delete Assignment"),
+    INSERT_ASSIGNMENT(29, "Insert Assignment"),
+    SELECT_ASSIGNMENT(30, "Select Assignment"),
+    UPDATE_ASSIGNMENT(31, "Update Assignment"),
+    DELETE_ASSIGNMENT(32, "Delete Assignment"),
 
-    INSERT_SUBMISSION_BOX(31, "Insert Submission Box"),
-    SELECT_SUBMISSION_BOX(32, "Select Submission Box"),
-    UPDATE_SUBMISSION_BOX(33, "Update Submission Box"),
-    DELETE_SUBMISSION_BOX(34, "Delete Submission Box"),
+    INSERT_SUBMISSION_BOX(33, "Insert Submission Box"),
+    SELECT_SUBMISSION_BOX(34, "Select Submission Box"),
+    UPDATE_SUBMISSION_BOX(35, "Update Submission Box"),
+    DELETE_SUBMISSION_BOX(36, "Delete Submission Box"),
+    DISTRIBUTE_SUBMISSION_BOXES(37, "Distribute Submission Boxes"),
 
-    INSERT_SUBMISSION(35, "Insert Submission"),
-    SELECT_SUBMISSION(36, "Select Submission"),
-    UPDATE_SUBMISSION(37, "Update Submission"),
-    DELETE_SUBMISSION(38, "Delete Submission"),
+    INSERT_SUBMISSION(38, "Insert Submission"),
+    SELECT_SUBMISSION(39, "Select Submission"),
+    DELETE_SUBMISSION(40, "Delete Submission"),
 
-    INSERT_GRADE(39, "Insert Grade"),
-    SELECT_GRADE(40, "Select Grade"),
-    UPDATE_GRADE(41, "Update Grade"),
-    DELETE_GRADE(42, "Delete Grade");
+    INSERT_GRADE(41, "Insert Grade"),
+    SELECT_GRADE(42, "Select Grade"),
+    UPDATE_GRADE(43, "Update Grade"),
+    DELETE_GRADE(44, "Delete Grade");
 
     private static final Map<Integer, Command> BY_ID = indexById();
 
