@@ -44,9 +44,11 @@ block-beta
 The protocol layer is the agreement between client and server.
 Anything both sides need to understand lives here, and nothing here references sockets being accepted, sessions, or storage.
 
-Every operation a client can ask for is a constant in the **`Command`** enum (42 in total so far, not all implemented),
+Every operation a client can ask for is a constant in the **`Command`** enum (44 in total, all implemented except the connection group),
 grouped into connection (`CONNECT`, `PING`, `DISCONNECT`),
 session (`SIGNUP`, `LOGIN`, `LOGOUT`), and insert/select/update/delete operations for each kind of data.
+A few commands don't fit that pattern: `ACCEPT_ORG_MEMBERSHIP` and `ACCEPT_COURSE_MEMBERSHIP` let an invited user join,
+and `DISTRIBUTE_SUBMISSION_BOXES` randomly splits a course's students into groups for an assignment. Submissions can't be edited, so there is no `UPDATE_SUBMISSION`.
 Each constant has a numeric id and display name. The outcome of a request goes in a second enum, **`Status`**, which borrows its codes from HTTP:
 `OK`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, and `SERVER_ERROR`. The list is short on purpose: every response already says which command it's answering, so a handful of outcomes covers everything.
 
@@ -112,21 +114,22 @@ Connection ..> Message : sends / receives
 
 The server's job is to turn requests into responses. Each class has one job, and only the first two ever touch the network.
 
-**`MainServer`** is the root. At startup it creates the `Database`, the handler objects,
-and the `Dispatcher`, and registers each command's handler. It then accepts connections in a loop
+**`MainServer`** is the root. At startup it creates the `Database` and passes it to `Dispatcher.create`,
+a factory that builds every handler and registers each command's method (the tests use the same factory, so they run against the real wiring). It then accepts connections in a loop
 and starts a virtual thread per client. Each of those threads runs a **`ClientSession`**: receive a request, dispatch it, send the response, and repeat
 until the client disconnects, sends `DISCONNECT`, or times out. If a message can't be decoded (malformed JSON, an unknown command),
 the client gets a `BAD_REQUEST` with `requestId` `-1` and the connection stays open. Each client also gets a **`Session`**, which holds per-client state, spedifically the logged-in `User`.
 
 Routing is the biggest change from the original HW10 server, which handled every command inside one large `switch` statement.
-That was manageable with nine commands, but not with the 42 now planned. Now each command's logic is a method that fits the **`Handler`** interface, `Response handle(Session, Request)`,
+That was manageable with nine commands, but not with the 44 it has now. Now each command's logic is a method that fits the **`Handler`** interface, `Response handle(Session, Request)`,
 and the **`Dispatcher`** looks up the right one in an `EnumMap`. It answers unregistered commands with `BAD_REQUEST`,
 and converts exceptions in one place: invalid input becomes `BAD_REQUEST`, and anything unexpected is logged on the server and returned as a generic `SERVER_ERROR`.
 It makes everything look really nice mainly.
 
-The handlers themselves live in `server.handlers`, grouped by area.
-`UserHandler` exists so far and implements sign-up, login, logout, and viewing, updating, and deleting accounts.
-A handler decodes the request payload, checks the session (for example, whether the user is logged in), calls the data layer, and builds the response.
+The handlers themselves live in `server.handlers`, one class per kind of data: `UserHandler`, `OrgHandler`, `OrgMemberHandler`, `CourseHandler`,
+`CourseMemberHandler`, `AssignmentHandler`, `SubmissionBoxHandler`, `SubmissionHandler`, and `GradeHandler`.
+Each one is given the whole `Database`, since most commands touch more than one kind of data.
+A handler decodes the request payload, checks the session (for example, whether the user is logged in) and the user's role, calls the data layer, and builds the response.
 They are registered as method references such as `userHandler::login`.
 
 **Below is a diagram of the layout described with the login function as an example.**
@@ -155,8 +158,8 @@ It holds one repository per kind of data. Each repository implements the generic
 Every client thread shares the same repositories, so their methods are `synchronized`.
 For now everything is stored in memory. If a real database is added later, only the repositories need to change, not the handlers.
 
-**Model (`com.studdybuddy.model`)** holds the data classes themselves. `User` holds an id, username, and password. It has a `toJson` method seperate from the GSON functionality so as not to expose private fields (specifically password),
-with future models planned to do the same.
+**Model (`com.studdybuddy.model`)** holds the data classes themselves. `User` holds an id, username, and password. Every model has a `toJson` method separate from the GSON functionality so as not to expose private fields (specifically password),
+and so that links to other objects are sent as ids (`orgId`, `courseId`, ...) rather than whole nested objects.
 **The remaining models follow the protocol's command groups and their relationships:**
 
 ```mermaid
@@ -164,7 +167,7 @@ block-beta
     columns 7
     org["Organization"] space space space course["Course"] space assignment["Assignment"]
     space:7
-    orgm["OrgMember"] space user["User"] space coursem["CourseMember"] space space
+    orgm["OrgMembership"] space user["User"] space coursem["CourseMembership"] space space
     space:7
     space space submission["Submission"] space space space box["SubmissionBox"]
     space:7
@@ -178,30 +181,63 @@ block-beta
     user --> coursem
     assignment --> box
     box --> submission
-    user --> submission
+    user --> box
     submission --> grade
 ```
 
-Membership classes (`OrgMember`, `CourseMember`) link a user to an organization or course and carry that user's role there, such as instructor or student.
-This lets permissions be checked per course rather than globally.
+Membership classes (`OrgMembership`, `CourseMembership`) link a user to an organization or course and carry that user's role and status there.
+Organization roles are `OWNER`, `ADMIN`, `TEACHER`, `TEACHING_ASSISTANT`, `STUDENT`, and `GUEST`; course roles are `OWNER`, `TEACHER`, `TEACHING_ASSISTANT`, `STUDENT`, `OVERSEER`, and `GUEST`.
+Each role has a rank, so a check like "teaching assistant or above" is a single comparison. Statuses are `INVITED`, `ACTIVE`, `INACTIVE`, and `BANNED`, and only `ACTIVE` members get their role's permissions.
+This lets permissions be checked per course rather than globally. Ownership isn't stored separately: whoever holds the `OWNER` membership owns the organization or course, there is exactly one, and it changes only by transfer.
+Organization admins automatically become hidden (`secret`) `OVERSEER`s of every course in their organization.
+A submission box lists the users who submit to it (a single student, or a group), and a submission has at most one grade.
+Deleting an organization, course, assignment, box, or submission also deletes everything below it in this diagram.
+Deleting a user removes their memberships and their place in submission boxes (and is refused while they own an organization).
 
 Additionally, this schema was created with the plan to implement SQL later, though that might not happen.
 
 ## 5. Client layer (`com.studdybuddy`)
 
-`MainClient` is a command-line interface as of writing, though there are plans to expand it to a basic GUI.
-It opens a client `Connection`, reads commands from standard input, builds the matching `Request` with a JSON payload,
-waits for the `Response`, and prints the result. The bulk of this is modeled off of the original implementation in the CS-18000 HW10 Challenge.
+`MainClient` is a deliberately minimal command-line interface as of writing, though there are plans to expand it to a basic GUI.
+It opens a client `Connection` and reads one command per line in the form `COMMAND key=value ...`, for example
+`insert_org name="My School"` or `insert_submission_box assignmentId=0 userIds=[1, 2]`.
+Numbers, `true`/`false`, and `[...]` lists are sent as JSON values and everything else as text. It builds the matching `Request`,
+waits for the `Response`, and prints the data as formatted JSON (or the error). `help` shows the syntax and `commands` lists every command.
 All validation and permission checks happen on the server, so a modified client cannot bypass them.
 
 ## 6. Design decisions
 
 - **JSON instead of Java serialization.** JSON was chosen because messages are human-readable, easy to debug, independent of the language (thus more compatible with LTI in the future),
   and avoid the security risks of deserializing / casting arbitrary Java objects.
-- **Handler map instead of a switch.** With 42 commands planned, a lookup table keeps each command's logic small, separately testable, grouped by area, and most importantly nice to look at,
+- **Handler map instead of a switch.** With 44 commands, a lookup table keeps each command's logic small, separately testable, grouped by area, and most importantly nice to look at,
   and the checks every command needs (like being logged in) only have to be written once, in the dispatcher.
 - **Instances instead of static state.** The `Dispatcher`, `Database`, and handlers are created once and passed in through constructors. That lets tests build their own separate servers, and stops random code from changing shared state.
 - **Records for messages.** Records can't be changed after they're created, so requests and responses are safe to pass between threads, and their constructor checks still run when Gson builds them.
 
-**Known limitations.** Data isn't saved between restarts, passwords are stored in plain text, and only the account commands are implemented.
-Each of these sits behind the data layer or a single handler class, so they can be fixed later without restructuring anything.
+## 7. Project tiers
+
+The project is planned in three layers. Each one builds on the one before it without changing its structure.
+
+**Core (complete).** A functioning LMS server with every command it needs.
+- A 44-command JSON protocol over TCP, with a `Dispatcher` that routes each command to its handler method and turns bad input into clean error responses.
+- The full model (organizations, courses, assignments, submission boxes, submissions, grades, and the two membership types), with one repository per kind of data which enforces proper references and deletes that cascade down the hierarchy.
+- Role-based permissions per organization and per course: invitations that must be accepted, exactly one owner with transferable ownership, admins as hidden course overseers, and secret memberships that students can't see, etc.
+- Some classroom features beyond basic CRUD: random group assignment with `DISTRIBUTE_SUBMISSION_BOXES`, one grade per submission visible only to its recipients and staff, and list-style selects so a client can navigate from its own memberships down to grades without knowing any ids in advance.
+-  Thread-safe by design: each client runs on its own virtual thread and every shared repository and model method is synchronized.
+- A minimal command-line client and a JUnit suite that drives the real dispatcher with client-style commands.
+
+**Silver: storage and files.** The server keeps its data and handles real coursework.
+- Persistent storage behind the existing `Repository` interface (file-based or SQL), so data and id counters survive restarts without any handler changes. 
+- Minor additional security: Passwords would be hashed before they are ever written to disk.
+- File support: teachers attach handouts to assignments, and students upload files to their submission box. Files are stored on disk, their name and size are kept on the model, and uploads and downloads go through the protocol so the existing permission checks apply to them unchanged.
+- Cascading deletes extended to the files themselves, and tests that check data survives a save-and-reload round trip.
+
+**Gold: a full GUI client.** A graphical client replaces the CLI for easier use.
+- Views built around what each role does: students see their courses, upcoming assignments, their submission box, and their grades; teachers manage rosters and invitations, distribute groups, and work through a grading queue; organization admins manage members, roles, and ownership.
+- Uploading and downloading files from Silver through normal file dialogs.
+- A client-side model layer kept separate from the views and unit-tested on its own. The GUI talks to the server only through the same `Connection` and protocol as the CLI, so no permission or validation logic is duplicated on the client.
+- Potentially within a seperate git repository entirely to simmulate being seperate softwares.
+
+**Known limitations.** Data isn't saved between restarts, passwords are stored in plain text, traffic isn't encrypted,
+the connection commands (`CONNECT`, `PING`, `DISCONNECT`) have no handlers yet, and submissions are text only (no file uploads).
+Each of these sits behind the data layer, the connection, or a single handler class, so they can be fixed later without restructuring anything.
