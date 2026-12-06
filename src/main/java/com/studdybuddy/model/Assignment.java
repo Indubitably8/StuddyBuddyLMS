@@ -12,15 +12,20 @@ public class Assignment {
     private String name;
     private String description;
     private Instant dueDate;
-    private int version = 1;
+    private int version;
     private final List<SubmissionBox> submissionBoxes = new ArrayList<>();
 
     public Assignment(long id, Course course, String name, String description, Instant dueDate) {
+        this(id, course, name, description, dueDate, 1);
+    }
+
+    public Assignment(long id, Course course, String name, String description, Instant dueDate, int version) {
         this.id = id;
         this.course = course;
         this.name = name;
         this.description = description;
         this.dueDate = dueDate;
+        this.version = version;
     }
 
     public synchronized Assignment update(String name, String description, Instant dueDate) {

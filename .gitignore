@@ -3,3 +3,5 @@ target/
 *.iml
 .vscode/
 .DS_Store
+data.json
+data.json.tmp

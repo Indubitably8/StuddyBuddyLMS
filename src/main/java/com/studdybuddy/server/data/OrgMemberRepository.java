@@ -14,6 +14,16 @@ public class OrgMemberRepository implements Repository<OrgMembership> {
     private final AtomicLong ID_GENERATOR = new AtomicLong(0);
     private final List<OrgMembership> members = new ArrayList<>();
 
+    public synchronized List<OrgMembership> all() {
+        return List.copyOf(members);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (OrgMembership member : members) next = Math.max(next, member.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized OrgMembership findById(long id) {
         for (OrgMembership member : members) {

@@ -18,6 +18,16 @@ public class SubmissionRepository implements Repository<Submission> {
         this.gradeRepository = gradeRepository;
     }
 
+    public synchronized List<Submission> all() {
+        return List.copyOf(submissions);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (Submission submission : submissions) next = Math.max(next, submission.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized Submission findById(long id) {
         for (Submission submission : submissions) {

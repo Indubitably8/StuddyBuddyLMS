@@ -11,6 +11,16 @@ public class GradeRepository implements Repository<Grade> {
     private final AtomicLong ID_GENERATOR = new AtomicLong(0);
     private final List<Grade> grades = new ArrayList<>();
 
+    public synchronized List<Grade> all() {
+        return List.copyOf(grades);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (Grade grade : grades) next = Math.max(next, grade.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized Grade findById(long id) {
         for (Grade grade : grades) {

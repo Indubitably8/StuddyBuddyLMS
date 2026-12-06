@@ -21,9 +21,14 @@ import java.util.Map;
 
 public class Dispatcher {
     private final Map<Command, Handler> handlers = new EnumMap<>(Command.class);
+    private final Database database;
+
+    private Dispatcher(Database database) {
+        this.database = database;
+    }
 
     public static Dispatcher create(Database database) {
-        final Dispatcher dispatcher = new Dispatcher();
+        final Dispatcher dispatcher = new Dispatcher(database);
 
         final UserHandler userHandler = new UserHandler(database);
         dispatcher.register(Command.SIGNUP, userHandler::signUp);
@@ -97,7 +102,11 @@ public class Dispatcher {
             return Response.error(request, Status.BAD_REQUEST, "Unsupported command.");
         }
         try {
-            return handler.handle(session, request);
+            if (!request.command().isMutating) return handler.handle(session, request);
+            synchronized (database) {
+                database.markDirty();
+                return handler.handle(session, request);
+            }
         } catch (JsonParseException | IllegalArgumentException e) {
             return Response.error(request, Status.BAD_REQUEST, e.getMessage());
         } catch (Exception e) {

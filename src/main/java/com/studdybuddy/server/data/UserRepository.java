@@ -10,6 +10,16 @@ public class UserRepository implements Repository<User> {
     private final AtomicLong ID_GENERATOR = new AtomicLong(0);
     private final List<User> users = new ArrayList<>();
 
+    public synchronized List<User> all() {
+        return List.copyOf(users);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (User user : users) next = Math.max(next, user.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized User findById(long id) {
         for (User user : users) {

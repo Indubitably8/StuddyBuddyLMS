@@ -18,6 +18,16 @@ public class AssignmentRepository implements Repository<Assignment> {
         this.submissionBoxRepository = submissionBoxRepository;
     }
 
+    public synchronized List<Assignment> all() {
+        return List.copyOf(assignments);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (Assignment assignment : assignments) next = Math.max(next, assignment.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized Assignment findById(long id) {
         for (Assignment assignment : assignments) {

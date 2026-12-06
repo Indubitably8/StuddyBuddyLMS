@@ -19,6 +19,16 @@ public class OrgRepository implements Repository<Organization> {
         this.courseRepository = courseRepository;
     }
 
+    public synchronized List<Organization> all() {
+        return List.copyOf(organizations);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (Organization organization : organizations) next = Math.max(next, organization.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized Organization findById(long id) {
         for (Organization organization : organizations) {

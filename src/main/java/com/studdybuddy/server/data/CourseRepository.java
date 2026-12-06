@@ -20,6 +20,16 @@ public class CourseRepository implements Repository<Course> {
         this.assignmentRepository = assignmentRepository;
     }
 
+    public synchronized List<Course> all() {
+        return List.copyOf(courses);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (Course course : courses) next = Math.max(next, course.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized Course findById(long id) {
         for (Course course : courses) {

@@ -18,6 +18,16 @@ public class SubmissionBoxRepository implements Repository<SubmissionBox> {
         this.submissionRepository = submissionRepository;
     }
 
+    public synchronized List<SubmissionBox> all() {
+        return List.copyOf(submissionBoxes);
+    }
+
+    public synchronized void syncIdGenerator() {
+        long next = 0;
+        for (SubmissionBox submissionBox : submissionBoxes) next = Math.max(next, submissionBox.id + 1);
+        ID_GENERATOR.set(next);
+    }
+
     @Override
     public synchronized SubmissionBox findById(long id) {
         for (SubmissionBox submissionBox : submissionBoxes) {

@@ -37,4 +37,10 @@ public class User {
         json.addProperty("username", username);
         return json;
     }
+
+    public synchronized JsonObject toStorageJson() {
+        final JsonObject json = toJson();
+        json.addProperty("password", password);
+        return json;
+    }
 }

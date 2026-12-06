@@ -15,8 +15,17 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class TestServer {
-    final Database db = new Database();
-    private final Dispatcher dispatcher = Dispatcher.create(db);
+    final Database db;
+    private final Dispatcher dispatcher;
+
+    TestServer() {
+        this(new Database());
+    }
+
+    TestServer(Database db) {
+        this.db = db;
+        this.dispatcher = Dispatcher.create(db);
+    }
 
     Response send(Session session, String line) {
         return dispatcher.dispatch(session, MainClient.parse(line));
