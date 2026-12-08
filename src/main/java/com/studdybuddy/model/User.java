@@ -1,34 +1,39 @@
 package com.studdybuddy.model;
 
 import com.google.gson.JsonObject;
+import com.studdybuddy.server.security.Passwords;
 
 public class User {
     public final long id;
     private String username;
-    private String password;
+    private String passwordHash;
 
-    public User(String username, String password, long id) {
+    public User(String username, String passwordHash, long id) {
         this.username = username;
-        this.password = password;
+        this.passwordHash = passwordHash;
         this.id = id;
     }
 
-    public synchronized User update(String username, String password) {
+    public synchronized User update(String username, String passwordHash) {
         if (username != null) this.username = username;
-        if (password != null) this.password = password;
+        if (passwordHash != null) this.passwordHash = passwordHash;
         return this;
     }
 
     public User update(User entity) {
-        return update(entity.username, entity.password);
+        return update(entity.username, entity.passwordHash);
     }
 
     public synchronized String getUsername() {
         return username;
     }
 
-    public synchronized boolean correctPassword(String password) {
-        return this.password.equals(password);
+    public boolean correctPassword(String password) {
+        final String hash;
+        synchronized (this) {
+            hash = passwordHash;
+        }
+        return Passwords.verify(password, hash);
     }
 
     public synchronized JsonObject toJson() {
@@ -40,7 +45,7 @@ public class User {
 
     public synchronized JsonObject toStorageJson() {
         final JsonObject json = toJson();
-        json.addProperty("password", password);
+        json.addProperty("passwordHash", passwordHash);
         return json;
     }
 }

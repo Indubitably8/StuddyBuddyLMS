@@ -1,6 +1,7 @@
 package com.studdybuddy.server.data;
 
 import com.studdybuddy.model.User;
+import com.studdybuddy.server.security.Passwords;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,26 +45,32 @@ public class UserRepository implements Repository<User> {
         if (password == null || password.isEmpty()) throw new IllegalArgumentException("Missing password.");
     }
 
-    public synchronized User signUp(String username, String password) {
+    public User signUp(String username, String password) {
         validate(username, password);
-        if (findByUsername(username) != null) return null;
-        final User user = new User(username, password, ID_GENERATOR.getAndIncrement());
-        users.add(user);
-        return user;
+        final String passwordHash = Passwords.hash(password);
+        synchronized (this) {
+            if (findByUsername(username) != null) return null;
+            final User user = new User(username, passwordHash, ID_GENERATOR.getAndIncrement());
+            users.add(user);
+            return user;
+        }
     }
 
-    public synchronized User logIn(String username, String password) {
+    public User logIn(String username, String password) {
         validate(username, password);
         final User user = findByUsername(username);
         if (user == null || !user.correctPassword(password)) return null;
         return user;
     }
 
-    public synchronized User updateUser(User user, String username, String password) {
+    public User updateUser(User user, String username, String password) {
         validate(username, password);
-        final User existing = findByUsername(username);
-        if (existing != null && existing.id != user.id) return null;
-        return user.update(username, password);
+        final String passwordHash = Passwords.hash(password);
+        synchronized (this) {
+            final User existing = findByUsername(username);
+            if (existing != null && existing.id != user.id) return null;
+            return user.update(username, passwordHash);
+        }
     }
 
     @Override

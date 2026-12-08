@@ -37,6 +37,8 @@ class PersistenceTest {
         first.ok(teacher, "insert_grade submissionId=" + submissionId + " value=B comment=\"good start\"");
         first.db.saveIfDirty();
         final String saved = Files.readString(file);
+        assertFalse(saved.contains("\"pw\""));
+        assertTrue(saved.contains("$argon2id$"));
 
         final TestServer second = new TestServer(Database.open(file));
         second.db.markDirty();

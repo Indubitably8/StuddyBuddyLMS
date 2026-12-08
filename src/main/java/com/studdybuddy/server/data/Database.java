@@ -85,7 +85,7 @@ public class Database {
     private void load(JsonObject root) {
         final Map<Long, User> users = new HashMap<>();
         for (JsonObject json : objects(root, "users")) {
-            final User user = new User(string(json, "username"), string(json, "password"), id(json, "id"));
+            final User user = new User(string(json, "username"), string(json, "passwordHash"), id(json, "id"));
             userRepository.insert(user);
             users.put(user.id, user);
         }
