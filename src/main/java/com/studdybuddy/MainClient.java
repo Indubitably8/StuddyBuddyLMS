@@ -6,35 +6,29 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.studdybuddy.client.ServerLink;
 import com.studdybuddy.protocol.Command;
-import com.studdybuddy.protocol.Connection;
 import com.studdybuddy.protocol.Protocol;
 import com.studdybuddy.protocol.Request;
 import com.studdybuddy.protocol.Response;
 import com.studdybuddy.protocol.Status;
 
 import java.io.IOException;
-import java.net.Socket;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
 
 public class MainClient {
-    private static final String HELP = """
-            Usage: COMMAND [key=value ...]
-              Numbers, true/false and [1,2,3] lists are sent as JSON; anything else is text.
-              Wrap text with spaces in quotes: name="Intro to Math"
-            Examples:
-              signup username=alice password=secret
-              insert_org name="My School"
-              select_org_member orgId=0
-            Other: commands (list all), help, quit""";
+    private static final String HELP = resource("/help/intro.txt").strip() + "\n\n" + resource("/help/commands.txt").strip();
 
     public static void main(String[] args) {
         final String host = args.length > 0 ? args[0] : "localhost";
         final Scanner scanner = new Scanner(System.in);
 
-        try (final Connection<Response, Request> connection = Connection.client(new Socket(host, Protocol.PORT))) {
+        try (final ServerLink link = ServerLink.open(host)) {
             System.out.println("Connected to " + host + ":" + Protocol.PORT + ". Type 'help'.");
             while (true) {
                 System.out.print("> ");
@@ -59,8 +53,7 @@ public class MainClient {
                     continue;
                 }
 
-                connection.send(request);
-                final Response response = connection.receive();
+                final Response response = link.exchange(request);
                 if (response == null) {
                     System.out.println("Server closed the connection.");
                     return;
@@ -69,6 +62,15 @@ public class MainClient {
             }
         } catch (IOException e) {
             System.out.println("Connection error: " + e.getMessage());
+        }
+    }
+
+    private static String resource(String path) {
+        try (final InputStream stream = MainClient.class.getResourceAsStream(path)) {
+            if (stream == null) throw new IllegalStateException("Missing resource " + path);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 

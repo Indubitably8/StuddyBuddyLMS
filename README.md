@@ -18,7 +18,7 @@ Inside the server, a request passes from the networking code, to routing, to the
 ```mermaid
 block-beta
     columns 5
-    c["Client: MainClient (command-line UI)"]:5
+    c["Client: MainClient (command-line UI)"]:2 space sl["Client: ServerLink (handshake, heartbeat)"]:2
     space:5
     p["Protocol (shared): Command, Status, Message, Request, Response, Connection"]:5
     space:5
@@ -26,7 +26,8 @@ block-beta
     space:5
     m["Model"] space db["Database / Repositories"] space h["Handlers"]
 
-    c -- "JSON over TCP" --> p
+    c --> sl
+    sl -- "JSON over TCP" --> p
     p --> cs
     ms --> cs
     cs --> d
@@ -35,7 +36,8 @@ block-beta
     h --> d
     d --> cs
     cs --> p
-    p --> c
+    p --> sl
+    sl --> c
     db --> m
 ```
 
@@ -44,7 +46,7 @@ block-beta
 The protocol layer is the agreement between client and server.
 Anything both sides need to understand lives here, and nothing here references sockets being accepted, sessions, or storage.
 
-Every operation a client can ask for is a constant in the **`Command`** enum (44 in total, all implemented except the connection group),
+Every operation a client can ask for is a constant in the **`Command`** enum (44 in total),
 grouped into connection (`CONNECT`, `PING`, `DISCONNECT`),
 session (`SIGNUP`, `LOGIN`, `LOGOUT`), and insert/select/update/delete operations for each kind of data.
 A few commands don't fit that pattern: `ACCEPT_ORG_MEMBERSHIP` and `ACCEPT_COURSE_MEMBERSHIP` let an invited user join,
@@ -119,6 +121,7 @@ a factory that builds every handler and registers each command's method (the tes
 and starts a virtual thread per client. Each of those threads runs a **`ClientSession`**: receive a request, dispatch it, send the response, and repeat
 until the client disconnects, sends `DISCONNECT`, or times out. If a message can't be decoded (malformed JSON, an unknown command),
 the client gets a `BAD_REQUEST` with `requestId` `-1` and the connection stays open. Each client also gets a **`Session`**, which holds per-client state, spedifically the logged-in `User`.
+A client must first send `CONNECT` with the protocol version, then `PING` at least once per connection timeout (60 seconds); until it does, or once its pings lapse, every other command is answered with `UNAUTHORIZED`.
 
 Routing is the biggest change from the original HW10 server, which handled every command inside one large `switch` statement.
 That was manageable with nine commands, but not with the 44 it has now. Now each command's logic is a method that fits the **`Handler`** interface, `Response handle(Session, Request)`,
@@ -196,13 +199,16 @@ Deleting a user removes their memberships and their place in submission boxes (a
 
 Additionally, this schema was created with the plan to implement SQL later, though that might not happen.
 
-## 5. Client layer (`com.studdybuddy`)
+## 5. Client layer (`com.studdybuddy`, `com.studdybuddy.client`)
 
 `MainClient` is a deliberately minimal command-line interface as of writing, though there are plans to expand it to a basic GUI.
-It opens a client `Connection` and reads one command per line in the form `COMMAND key=value ...`, for example
+It talks to the server through **`ServerLink`** (`com.studdybuddy.client`), which wraps a client `Connection`, performs the `CONNECT` handshake,
+pings the server every 20 seconds from a background daemon thread, and sends `DISCONNECT` when closed. Both threads go through its synchronized `exchange` method, so a ping's response can never be mistaken for a command's.
+The client reads one command per line in the form `COMMAND key=value ...`, for example
 `insert_org name="My School"` or `insert_submission_box assignmentId=0 userIds=[1, 2]`.
 Numbers, `true`/`false`, and `[...]` lists are sent as JSON values and everything else as text. It builds the matching `Request`,
-waits for the `Response`, and prints the data as formatted JSON (or the error). `help` shows the syntax and `commands` lists every command.
+waits for the `Response`, and prints the data as formatted JSON (or the error). `help` prints two text files from `src/main/resources/help/`: `intro.txt`, which explains how to connect, sign up or log in, and the input syntax,
+and `commands.txt`, which lists every command with its fields, grouped by the role needed to use it. `commands` prints just the command names.
 All validation and permission checks happen on the server, so a modified client cannot bypass them.
 
 ## 6. Design decisions
@@ -238,6 +244,7 @@ The project is planned in three layers. Each one builds on the one before it wit
 - A client-side model layer kept separate from the views and unit-tested on its own. The GUI talks to the server only through the same `Connection` and protocol as the CLI, so no permission or validation logic is duplicated on the client.
 - Potentially within a seperate git repository entirely to simmulate being seperate softwares.
 
-**Known limitations.** Data isn't saved between restarts, passwords are stored in plain text, traffic isn't encrypted,
-the connection commands (`CONNECT`, `PING`, `DISCONNECT`) have no handlers yet, and submissions are text only (no file uploads).
-Each of these sits behind the data layer, the connection, or a single handler class, so they can be fixed later without restructuring anything.
+**Known limitations.** Traffic isn't encrypted, so passwords are hashed on disk but still cross the network in plain text, and submissions are text only (no file uploads).
+The client is strictly request-response: `ServerLink` sends one message and waits for its reply, so the server can't push anything (like a new invitation or grade) to a client.
+The role-grouped command list in `help/commands.txt` is written by hand, so it has to be updated whenever a handler's permission checks change.
+Each of these sits behind the connection, the client, or a single handler class, so they can be fixed later without restructuring anything.

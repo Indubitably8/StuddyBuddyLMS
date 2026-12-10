@@ -1,0 +1,12 @@
+Getting started
+  Start the client with an optional host: MainClient [host]   (default: localhost)
+  The client connects and keeps the connection alive for you.
+
+  New here?        signup username=alice password=secret
+  Have an account? login username=alice password=secret
+  Done?            logout, then quit
+
+Syntax: COMMAND key=value ...
+  Numbers, true/false and [1,2,3] lists are sent as JSON; anything else is text.
+  Wrap text with spaces in quotes: name="Intro to Math"
+  Optional fields are shown in (parentheses).

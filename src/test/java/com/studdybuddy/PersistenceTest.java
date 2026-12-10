@@ -45,10 +45,10 @@ class PersistenceTest {
         second.db.saveIfDirty();
         assertEquals(saved, Files.readString(file));
 
-        final Session teacherAgain = new Session();
+        final Session teacherAgain = second.session();
         second.ok(teacherAgain, "login username=teacher password=pw");
         assertEquals(userId(teacher), userId(teacherAgain));
-        final Session studentAgain = new Session();
+        final Session studentAgain = second.session();
         second.ok(studentAgain, "login username=student password=pw");
 
         assertEquals("Math", second.ok(teacherAgain, "select_course id=" + courseId).get("name").getAsString());

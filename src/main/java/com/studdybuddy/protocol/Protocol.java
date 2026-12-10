@@ -8,6 +8,7 @@ public final class Protocol {
     public static final int VERSION = 1;
     public static final int PORT = 8080;
     public static final long CONNECTION_TIMEOUT_MILLIS = 60_000;
+    public static final long PING_INTERVAL_MILLIS = 20_000;
 
     private Protocol() {}
 }

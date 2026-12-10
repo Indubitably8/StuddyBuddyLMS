@@ -3,6 +3,7 @@ package com.studdybuddy;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.studdybuddy.protocol.Protocol;
 import com.studdybuddy.protocol.Response;
 import com.studdybuddy.protocol.Status;
 import com.studdybuddy.server.Dispatcher;
@@ -53,8 +54,14 @@ final class TestServer {
         return ok(session, line).get("id").getAsLong();
     }
 
-    Session user(String name) {
+    Session session() {
         final Session session = new Session();
+        send(session, "connect version=" + Protocol.VERSION);
+        return session;
+    }
+
+    Session user(String name) {
+        final Session session = session();
         send(session, "signup username=" + name + " password=pw");
         return session;
     }

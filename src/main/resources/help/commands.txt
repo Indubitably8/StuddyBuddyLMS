@@ -1,0 +1,69 @@
+Commands by role (each role can also use everything listed above it)
+
+Anyone
+  signup                    username= password=
+  login                     username= password=
+  logout
+
+Logged-in users
+  select_self
+  select_user               id=  or  username=
+  update_user               username= password=
+  delete_user
+  insert_org                name=
+  select_org                id=
+  select_org_member         (id=  or  orgId=)          no fields: your own memberships
+  accept_org_membership     orgId=
+  delete_org_member         id=                        leave an organization
+  select_course_member      (id=  or  courseId=)       no fields: your own memberships
+  accept_course_membership  courseId=
+  delete_course_member      id=                        leave a course
+
+Course members (student, overseer, guest)
+  select_course             id=
+  select_assignment         id=  or  courseId=
+  select_submission_box     id=  or  assignmentId=
+  insert_submission         submissionBoxId= text=     must be in the box
+  select_submission         id=  or  submissionBoxId=
+  delete_submission         id=                        must be in the box
+  select_grade              id=  or  submissionId=
+
+Teaching assistants
+  update_course             id= (name=)
+  update_assignment         id= (name=) (description=) (dueDate=)
+  insert_submission_box     assignmentId= (userIds=[...])
+  update_submission_box     id= userIds=[...]
+  delete_submission_box     id=
+  distribute_submission_boxes  assignmentId= count=
+  insert_grade              submissionId= value= (comment=)
+  update_grade              id= (value=) (comment=)
+  delete_grade              id=
+
+Teachers
+  insert_assignment         courseId= name= (description=) (dueDate=)
+  delete_assignment         id=
+  insert_course_member      courseId= userId= role= (status=)
+  update_course_member      id= (role=) (status=)
+  delete_course_member      id=
+  insert_course             orgId= name=               needs organization role TEACHER or above
+
+Course owner
+  delete_course             id=                        organization admins can too
+  update_course_member      id= role=OWNER             transfers ownership
+  insert/update_course_member  (secret=true)           hides a member from students
+
+Organization admins
+  insert_org_member         orgId= userId= role= (status=)
+  update_org_member         id= (role=) (status=)
+  delete_org_member         id=
+
+Organization owner
+  update_org                id= (name=) (ownerId=)
+  delete_org                id=
+  update_org_member         id= role=OWNER             transfers ownership
+
+Values
+  dueDate       ISO-8601 instant, e.g. 2026-12-31T23:59:00Z
+  status        INVITED, ACTIVE, INACTIVE, BANNED (default INVITED)
+  org role      OWNER, ADMIN, TEACHER, TEACHING_ASSISTANT, STUDENT, GUEST
+  course role   OWNER, TEACHER, TEACHING_ASSISTANT, STUDENT, OVERSEER, GUEST

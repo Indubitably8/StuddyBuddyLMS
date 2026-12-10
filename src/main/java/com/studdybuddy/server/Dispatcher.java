@@ -7,6 +7,7 @@ import com.studdybuddy.protocol.Response;
 import com.studdybuddy.protocol.Status;
 import com.studdybuddy.server.data.Database;
 import com.studdybuddy.server.handlers.AssignmentHandler;
+import com.studdybuddy.server.handlers.ConnectionHandler;
 import com.studdybuddy.server.handlers.CourseHandler;
 import com.studdybuddy.server.handlers.CourseMemberHandler;
 import com.studdybuddy.server.handlers.GradeHandler;
@@ -29,6 +30,11 @@ public class Dispatcher {
 
     public static Dispatcher create(Database database) {
         final Dispatcher dispatcher = new Dispatcher(database);
+
+        final ConnectionHandler connectionHandler = new ConnectionHandler();
+        dispatcher.register(Command.CONNECT, connectionHandler::connect);
+        dispatcher.register(Command.PING, connectionHandler::ping);
+        dispatcher.register(Command.DISCONNECT, connectionHandler::disconnect);
 
         final UserHandler userHandler = new UserHandler(database);
         dispatcher.register(Command.SIGNUP, userHandler::signUp);
@@ -100,6 +106,9 @@ public class Dispatcher {
         final Handler handler = handlers.get(request.command());
         if (handler == null) {
             return Response.error(request, Status.BAD_REQUEST, "Unsupported command.");
+        }
+        if (request.command() != Command.CONNECT && !session.isConnected()) {
+            return Response.error(request, Status.UNAUTHORIZED, "Not connected.");
         }
         try {
             if (!request.command().isMutating) return handler.handle(session, request);
