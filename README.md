@@ -46,22 +46,28 @@ block-beta
 The protocol layer is the agreement between client and server.
 Anything both sides need to understand lives here, and nothing here references sockets being accepted, sessions, or storage.
 
-Every operation a client can ask for is a constant in the **`Command`** enum (44 in total),
+Every operation a client can ask for is a constant in the **`Command`** enum (50 in total),
 grouped into connection (`CONNECT`, `PING`, `DISCONNECT`),
-session (`SIGNUP`, `LOGIN`, `LOGOUT`), and insert/select/update/delete operations for each kind of data.
+session (`SIGNUP`, `LOGIN`, `LOGOUT`), insert/select/update/delete operations for each kind of data, and file transfer.
 A few commands don't fit that pattern: `ACCEPT_ORG_MEMBERSHIP` and `ACCEPT_COURSE_MEMBERSHIP` let an invited user join,
-and `DISTRIBUTE_SUBMISSION_BOXES` randomly splits a course's students into groups for an assignment. Submissions can't be edited, so there is no `UPDATE_SUBMISSION`.
+and `DISTRIBUTE_SUBMISSION_BOXES` randomly splits a course's students into groups for an assignment. A submission's text can't be edited, so there is no `UPDATE_SUBMISSION`.
+Files have their own upload, download, and delete commands for assignments and for submissions (`UPLOAD_ASSIGNMENT_FILE`, `DOWNLOAD_SUBMISSION_FILE`, ...), and `INSERT_SUBMISSION` can also carry a first file.
+A file is identified by its parent's id and its name.
 Each constant has a numeric id and display name. The outcome of a request goes in a second enum, **`Status`**, which borrows its codes from HTTP:
 `OK`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, and `SERVER_ERROR`. The list is short on purpose: every response already says which command it's answering, so a handful of outcomes covers everything.
 
-The messages themselves are two records, **`Request`** and **`Response`**. A sealed **`Message`** interface ties them together; it only allows those two types, and makes both provide `requestId()` and `command()`. A request carries an auto-generated id, a command, and a `JsonElement` payload whose shape depends on the command.
+The messages themselves are two records, **`Request`** and **`Response`**. A sealed **`Message`** interface ties them together; it only allows those two types, and makes both provide `requestId()`, `command()`, and `attachmentSize()`. A request carries an auto-generated id, a command, and a `JsonElement` payload whose shape depends on the command.
 A response adds a status and an optional human-readable message, which can be an error or a warning on success, in addition to data received from the request.
 Static factories (`Response.ok`, `Response.error`, `Response.of`) keep handler code readable and pretty looking, and the records' constructors check their fields and replace a missing payload with an empty one, so handlers never have to deal with `null`.
 
 Messages actually travel through **`Connection<In, Out>`**, which wraps a socket and sends or receives one message per line.
 It is generic over the incoming and outgoing types, and its constructor is hidden behind two factories
 (`Connection.server`, `Connection.client`), so the compiler won't let the server send a request or the client send a response.
-It also implements `Closeable` to make try-with resources work with it. Finally, **`Protocol`** holds shared constants: the single Gson instance per programm, the protocol version, the port, and the connection timeout.
+It also implements `Closeable` to make try-with resources work with it.
+Files travel in the same stream: both records carry an `attachmentSize`, and when it isn't zero, exactly that many raw bytes follow the message's line.
+`send(message, inputStream)` writes them, and `readAttachment(outputStream)` copies them out, so a file goes straight between disk and socket without ever being held in memory.
+If the receiver ignores an attachment, the next `receive()` skips past it, so a careless caller can't knock the stream out of sync.
+Finally, **`Protocol`** holds shared constants: the single Gson instance per programm, the protocol version, the port, the connection timeout and ping interval, and the 50 MB attachment limit.
 
 ```mermaid
 classDiagram
@@ -70,12 +76,14 @@ classDiagram
 <<sealed interface>>
 requestId() int
 command() Command
+attachmentSize() long
 }
 class Request {
 <<record>>
 int requestId
 Command command
 JsonElement data
+long attachmentSize
 }
 class Response {
 <<record>>
@@ -84,6 +92,7 @@ Command command
 Status status
 String message
 JsonElement data
+long attachmentSize
 ok(Request, JsonElement)$ Response
 error(Request, Status, String)$ Response
 }
@@ -91,7 +100,9 @@ class Connection {
 server(Socket)$ Connection
 client(Socket)$ Connection
 send(Out) void
+send(Out, InputStream) void
 receive() In
+readAttachment(OutputStream) void
 }
 class Command {
 <<enum>>
@@ -121,10 +132,12 @@ a factory that builds every handler and registers each command's method (the tes
 and starts a virtual thread per client. Each of those threads runs a **`ClientSession`**: receive a request, dispatch it, send the response, and repeat
 until the client disconnects, sends `DISCONNECT`, or times out. If a message can't be decoded (malformed JSON, an unknown command),
 the client gets a `BAD_REQUEST` with `requestId` `-1` and the connection stays open. Each client also gets a **`Session`**, which holds per-client state, spedifically the logged-in `User`.
+`ClientSession` also moves files, so handlers never touch the socket: when a request carries an attachment, it streams the bytes into a temporary file and hands the handler its path through `session.upload()`
+(deleting it afterwards unless the handler moved it into the store), and when a handler wants to send a file back it calls `session.setDownload(path)`, after which `ClientSession` streams that file behind the response.
 A client must first send `CONNECT` with the protocol version, then `PING` at least once per connection timeout (60 seconds); until it does, or once its pings lapse, every other command is answered with `UNAUTHORIZED`.
 
 Routing is the biggest change from the original HW10 server, which handled every command inside one large `switch` statement.
-That was manageable with nine commands, but not with the 44 it has now. Now each command's logic is a method that fits the **`Handler`** interface, `Response handle(Session, Request)`,
+That was manageable with nine commands, but not with the 50 it has now. Now each command's logic is a method that fits the **`Handler`** interface, `Response handle(Session, Request)`,
 and the **`Dispatcher`** looks up the right one in an `EnumMap`. It answers unregistered commands with `BAD_REQUEST`,
 and converts exceptions in one place: invalid input becomes `BAD_REQUEST`, and anything unexpected is logged on the server and returned as a generic `SERVER_ERROR`.
 It makes everything look really nice mainly.
@@ -159,7 +172,21 @@ sequenceDiagram
 **Data (`com.studdybuddy.server.data`)** is where the server keeps everything it knows. `Database` is a single object created by `MainServer` and passed to the handlers that need it.
 It holds one repository per kind of data. Each repository implements the generic `Repository<T>` interface (`findById`, `insert`, `update`, `delete`) and adds its own lookups on top.
 Every client thread shares the same repositories, so their methods are `synchronized`.
-For now everything is stored in memory. If a real database is added later, only the repositories need to change, not the handlers.
+Everything the server persists lives under one `data/` folder: `Database.open(Path.of("data"))` loads `data/data.json` and autosaves it every 10 seconds when something changed.
+Besides the data itself, `data.json` stores each repository's next id (`nextIds`), so an id is never handed out twice, even after its owner is deleted and the server restarts.
+A **`FileStore`** keeps uploaded files in folders named after their parent:
+
+```
+data/files/assignments/<assignmentId>/<name>
+data/files/submissions/<submissionId>/<name>
+data/files/tmp/                        uploads still arriving
+```
+
+Every file name must match `Protocol.FILE_NAME_PATTERN` (letters, digits, spaces and `. _ ( ) -`, no Windows-reserved names), so a client-supplied name can never become a path or break on another operating system.
+If a parent already has a file by that name (ignoring case), the new one becomes `essay (1).pdf`, `essay (2).pdf`, and so on.
+Uploads land in `data/files/tmp/` first and only move into place once a handler accepts them. Files are never deleted directly: after each save, and once at startup, the store removes any file the saved data no longer lists, plus empty folders,
+so cascading deletes clean up files for free, and a file only disappears once the deletion itself is safely on disk.
+If a real database is added later, only the repositories need to change, not the handlers.
 
 **Model (`com.studdybuddy.model`)** holds the data classes themselves. `User` holds an id, username, and password. Every model has a `toJson` method separate from the GSON functionality so as not to expose private fields (specifically password),
 and so that links to other objects are sent as ids (`orgId`, `courseId`, ...) rather than whole nested objects.
@@ -194,6 +221,7 @@ Each role has a rank, so a check like "teaching assistant or above" is a single 
 This lets permissions be checked per course rather than globally. Ownership isn't stored separately: whoever holds the `OWNER` membership owns the organization or course, there is exactly one, and it changes only by transfer.
 Organization admins automatically become hidden (`secret`) `OVERSEER`s of every course in their organization.
 A submission box lists the users who submit to it (a single student, or a group), and a submission has at most one grade.
+Assignments and submissions each hold a list of files, each a `StoredFile` record (name, size, and when it was added). Box members can add and remove submission files at any time, so `createdAt` shows graders what arrived when.
 Deleting an organization, course, assignment, box, or submission also deletes everything below it in this diagram.
 Deleting a user removes their memberships and their place in submission boxes (and is refused while they own an organization).
 
@@ -203,7 +231,8 @@ Additionally, this schema was created with the plan to implement SQL later, thou
 
 `MainClient` is a deliberately minimal command-line interface as of writing, though there are plans to expand it to a basic GUI.
 It talks to the server through **`ServerLink`** (`com.studdybuddy.client`), which wraps a client `Connection`, performs the `CONNECT` handshake,
-pings the server every 20 seconds from a background daemon thread, and sends `DISCONNECT` when closed. Both threads go through its synchronized `exchange` method, so a ping's response can never be mistaken for a command's.
+pings the server every 20 seconds from a background daemon thread, and sends `DISCONNECT` when closed. Both threads go through its synchronized `transfer` method, so a ping's response can never be mistaken for a command's.
+Writing `file=./essay.pdf` in a command uploads that file with the request, and any file the server sends back is saved to `downloads/` (adding ` (1)`, ` (2)`, ... instead of overwriting).
 The client reads one command per line in the form `COMMAND key=value ...`, for example
 `insert_org name="My School"` or `insert_submission_box assignmentId=0 userIds=[1, 2]`.
 Numbers, `true`/`false`, and `[...]` lists are sent as JSON values and everything else as text. It builds the matching `Request`,
@@ -215,7 +244,9 @@ All validation and permission checks happen on the server, so a modified client 
 
 - **JSON instead of Java serialization.** JSON was chosen because messages are human-readable, easy to debug, independent of the language (thus more compatible with LTI in the future),
   and avoid the security risks of deserializing / casting arbitrary Java objects.
-- **Handler map instead of a switch.** With 44 commands, a lookup table keeps each command's logic small, separately testable, grouped by area, and most importantly nice to look at,
+- **Binary frames instead of `ObjectOutputStream` for files.** Sending files as serialized objects would have meant switching the whole connection to Java serialization, which brings back that deserialization risk and can't share a socket with line-based JSON.
+  Base64 inside the JSON would have worked without changing `Connection`, but it inflates files by a third and forces each one into memory. A size in the message followed by raw bytes keeps the JSON protocol intact and streams files of any size.
+- **Handler map instead of a switch.** With 50 commands, a lookup table keeps each command's logic small, separately testable, grouped by area, and most importantly nice to look at,
   and the checks every command needs (like being logged in) only have to be written once, in the dispatcher.
 - **Instances instead of static state.** The `Dispatcher`, `Database`, and handlers are created once and passed in through constructors. That lets tests build their own separate servers, and stops random code from changing shared state.
 - **Records for messages.** Records can't be changed after they're created, so requests and responses are safe to pass between threads, and their constructor checks still run when Gson builds them.
@@ -225,26 +256,27 @@ All validation and permission checks happen on the server, so a modified client 
 The project is planned in three layers. Each one builds on the one before it without changing its structure.
 
 **Core (complete).** A functioning LMS server with every command it needs.
-- A 44-command JSON protocol over TCP, with a `Dispatcher` that routes each command to its handler method and turns bad input into clean error responses.
+- A 50-command JSON protocol over TCP, with a `Dispatcher` that routes each command to its handler method and turns bad input into clean error responses.
 - The full model (organizations, courses, assignments, submission boxes, submissions, grades, and the two membership types), with one repository per kind of data which enforces proper references and deletes that cascade down the hierarchy.
 - Role-based permissions per organization and per course: invitations that must be accepted, exactly one owner with transferable ownership, admins as hidden course overseers, and secret memberships that students can't see, etc.
 - Some classroom features beyond basic CRUD: random group assignment with `DISTRIBUTE_SUBMISSION_BOXES`, one grade per submission visible only to its recipients and staff, and list-style selects so a client can navigate from its own memberships down to grades without knowing any ids in advance.
 -  Thread-safe by design: each client runs on its own virtual thread and every shared repository and model method is synchronized.
 - A minimal command-line client and a JUnit suite that drives the real dispatcher with client-style commands.
 
-**Silver: storage and files.** The server keeps its data and handles real coursework.
-- Persistent storage behind the existing `Repository` interface (file-based or SQL), so data and id counters survive restarts without any handler changes. 
-- Minor additional security: Passwords would be hashed before they are ever written to disk.
-- File support: teachers attach handouts to assignments, and students upload files to their submission box. Files are stored on disk, their name and size are kept on the model, and uploads and downloads go through the protocol so the existing permission checks apply to them unchanged.
-- Cascading deletes extended to the files themselves, and tests that check data survives a save-and-reload round trip.
+**Silver: storage and files (complete).** The server keeps its data and handles real coursework.
+- Persistent storage in `data/data.json` behind the existing `Repository` interface, so data and id counters survive restarts without any handler changes.
+- Minor additional security: passwords are hashed with Argon2id before they are ever written to disk.
+- File support: teachers attach any number of files to assignments, and students add and remove files on their submissions. Files are stored in `data/files/` under their parent's id, their name and size are kept on the model, and uploads and downloads go through the protocol so the existing permission checks apply to them unchanged.
+- Cascading deletes extended to the files themselves, and tests that check data survives a save-and-reload round trip and that files upload, download, and clean up.
 
 **Gold: a full GUI client.** A graphical client replaces the CLI for easier use.
 - Views built around what each role does: students see their courses, upcoming assignments, their submission box, and their grades; teachers manage rosters and invitations, distribute groups, and work through a grading queue; organization admins manage members, roles, and ownership.
 - Uploading and downloading files from Silver through normal file dialogs.
-- A client-side model layer kept separate from the views and unit-tested on its own. The GUI talks to the server only through the same `Connection` and protocol as the CLI, so no permission or validation logic is duplicated on the client.
+- A client-side model layer kept separate from the views and unit-tested on its own. The GUI talks to the server only through the same `ServerLink` and protocol as the CLI, so no permission or validation logic is duplicated on the client.
 - Potentially within a seperate git repository entirely to simmulate being seperate softwares.
 
-**Known limitations.** Traffic isn't encrypted, so passwords are hashed on disk but still cross the network in plain text, and submissions are text only (no file uploads).
+**Known limitations.** Traffic isn't encrypted, so passwords are hashed on disk but still cross the network in plain text (as do uploaded files).
+File names are limited to a safe character set (no accents or other non-ASCII letters), each upload carries one file, files are capped at 50 MB, and while one is uploading the client can't send anything else, pings included.
 The client is strictly request-response: `ServerLink` sends one message and waits for its reply, so the server can't push anything (like a new invitation or grade) to a client.
 The role-grouped command list in `help/commands.txt` is written by hand, so it has to be updated whenever a handler's permission checks change.
 Each of these sits behind the connection, the client, or a single handler class, so they can be fixed later without restructuring anything.

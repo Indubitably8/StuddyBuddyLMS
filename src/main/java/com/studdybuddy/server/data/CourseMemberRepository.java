@@ -23,8 +23,12 @@ public class CourseMemberRepository implements Repository<CourseMembership> {
         return List.copyOf(members);
     }
 
-    public synchronized void syncIdGenerator() {
-        long next = 0;
+    public long nextId() {
+        return ID_GENERATOR.get();
+    }
+
+    public synchronized void restoreIds(long saved) {
+        long next = saved;
         for (CourseMembership member : members) next = Math.max(next, member.id + 1);
         ID_GENERATOR.set(next);
     }

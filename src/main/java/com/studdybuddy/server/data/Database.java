@@ -15,8 +15,10 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 public class Database {
@@ -32,20 +34,27 @@ public class Database {
     public final OrgMemberRepository orgMemberRepository = new OrgMemberRepository();
     public final OrgRepository orgRepository = new OrgRepository(orgMemberRepository, courseRepository);
 
+    public final FileStore fileStore;
     private final Path path;
     private boolean dirty;
 
     public Database() {
-        this(null);
+        this(null, null);
     }
 
-    private Database(Path path) {
+    private Database(Path path, FileStore fileStore) {
         this.path = path;
+        this.fileStore = fileStore;
     }
 
-    public static Database open(Path path) throws IOException {
-        final Database database = new Database(path);
-        if (Files.exists(path)) database.load(JsonParser.parseString(Files.readString(path)).getAsJsonObject());
+    public static Database open(Path directory) throws IOException {
+        Files.createDirectories(directory);
+        final Path path = directory.resolve("data.json");
+        final Database database = new Database(path, new FileStore(directory.resolve("files")));
+        if (Files.exists(path)) {
+            database.load(JsonParser.parseString(Files.readString(path)).getAsJsonObject());
+            database.fileStore.retainOnly(database.referencedFiles());
+        }
         return database;
     }
 
@@ -69,11 +78,42 @@ public class Database {
         root.add("submissionBoxes", array(submissionBoxRepository.all(), SubmissionBox::toJson));
         root.add("submissions", array(submissionRepository.all(), Submission::toJson));
         root.add("grades", array(gradeRepository.all(), Grade::toJson));
+        root.add("nextIds", nextIds());
 
         final Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
         Files.writeString(tmp, GSON.toJson(root));
         Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         dirty = false;
+        fileStore.retainOnly(referencedFiles());
+    }
+
+    private JsonObject nextIds() {
+        final JsonObject ids = new JsonObject();
+        ids.addProperty("users", userRepository.nextId());
+        ids.addProperty("orgs", orgRepository.nextId());
+        ids.addProperty("orgMembers", orgMemberRepository.nextId());
+        ids.addProperty("courses", courseRepository.nextId());
+        ids.addProperty("courseMembers", courseMemberRepository.nextId());
+        ids.addProperty("assignments", assignmentRepository.nextId());
+        ids.addProperty("submissionBoxes", submissionBoxRepository.nextId());
+        ids.addProperty("submissions", submissionRepository.nextId());
+        ids.addProperty("grades", gradeRepository.nextId());
+        return ids;
+    }
+
+    private Set<Path> referencedFiles() {
+        final Set<Path> files = new HashSet<>();
+        for (Assignment assignment : assignmentRepository.all()) {
+            for (StoredFile file : assignment.getFiles()) {
+                files.add(FileStore.relative(FileStore.Owner.ASSIGNMENTS, assignment.id, file.name()));
+            }
+        }
+        for (Submission submission : submissionRepository.all()) {
+            for (StoredFile file : submission.getFiles()) {
+                files.add(FileStore.relative(FileStore.Owner.SUBMISSIONS, submission.id, file.name()));
+            }
+        }
+        return files;
     }
 
     private static <T> JsonArray array(List<T> items, Function<T, JsonObject> toJson) {
@@ -132,7 +172,8 @@ public class Database {
                     string(json, "name"),
                     string(json, "description"),
                     dueDate == null ? null : Instant.parse(dueDate),
-                    json.get("version").getAsInt());
+                    json.get("version").getAsInt(),
+                    files(json));
             assignmentRepository.insert(assignment);
             assignments.put(assignment.id, assignment);
         }
@@ -152,7 +193,8 @@ public class Database {
                     id(json, "id"),
                     submissionBoxes.get(id(json, "submissionBoxId")),
                     string(json, "text"),
-                    Instant.parse(string(json, "createdAt")));
+                    Instant.parse(string(json, "createdAt")),
+                    files(json));
             submissionRepository.insert(submission);
             submissions.put(submission.id, submission);
         }
@@ -165,15 +207,21 @@ public class Database {
                     string(json, "comment")));
         }
 
-        userRepository.syncIdGenerator();
-        orgRepository.syncIdGenerator();
-        orgMemberRepository.syncIdGenerator();
-        courseRepository.syncIdGenerator();
-        courseMemberRepository.syncIdGenerator();
-        assignmentRepository.syncIdGenerator();
-        submissionBoxRepository.syncIdGenerator();
-        submissionRepository.syncIdGenerator();
-        gradeRepository.syncIdGenerator();
+        final JsonObject ids = root.has("nextIds") ? root.getAsJsonObject("nextIds") : new JsonObject();
+        userRepository.restoreIds(savedId(ids, "users"));
+        orgRepository.restoreIds(savedId(ids, "orgs"));
+        orgMemberRepository.restoreIds(savedId(ids, "orgMembers"));
+        courseRepository.restoreIds(savedId(ids, "courses"));
+        courseMemberRepository.restoreIds(savedId(ids, "courseMembers"));
+        assignmentRepository.restoreIds(savedId(ids, "assignments"));
+        submissionBoxRepository.restoreIds(savedId(ids, "submissionBoxes"));
+        submissionRepository.restoreIds(savedId(ids, "submissions"));
+        gradeRepository.restoreIds(savedId(ids, "grades"));
+    }
+
+    private static long savedId(JsonObject ids, String key) {
+        final JsonElement element = ids.get(key);
+        return element == null || element.isJsonNull() ? 0 : element.getAsLong();
     }
 
     private static List<JsonObject> objects(JsonObject root, String key) {
@@ -186,6 +234,12 @@ public class Database {
 
     private static long id(JsonObject json, String key) {
         return json.get(key).getAsLong();
+    }
+
+    private static List<StoredFile> files(JsonObject json) {
+        final List<StoredFile> files = new ArrayList<>();
+        for (JsonObject file : objects(json, "files")) files.add(StoredFile.fromJson(file));
+        return files;
     }
 
     private static String string(JsonObject json, String key) {

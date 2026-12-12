@@ -19,7 +19,7 @@ public class MainServer {
     public static void main(String[] args) {
         final Database database;
         try {
-            database = Database.open(Path.of("data.json"));
+            database = Database.open(Path.of("data"));
         } catch (IOException e) {
             e.printStackTrace();
             return;

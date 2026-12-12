@@ -5,12 +5,15 @@ import com.google.gson.JsonElement;
 import com.studdybuddy.model.Assignment;
 import com.studdybuddy.model.Course;
 import com.studdybuddy.model.CourseRole;
+import com.studdybuddy.model.StoredFile;
 import com.studdybuddy.protocol.Request;
 import com.studdybuddy.protocol.Response;
 import com.studdybuddy.protocol.Status;
 import com.studdybuddy.server.Session;
 import com.studdybuddy.server.data.Database;
+import com.studdybuddy.server.data.FileStore;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 
@@ -75,6 +78,44 @@ public class AssignmentHandler {
         }
         db.assignmentRepository.delete(assignment);
         return Response.ok(request, assignment.toJson());
+    }
+
+    public Response uploadFile(Session session, Request request) throws IOException {
+        if (!session.isLoggedIn()) return request.notLoggedIn();
+        final Assignment assignment = db.assignmentRepository.findById(request.field("id").getAsLong());
+        if (assignment == null) return assignmentNotFound(request);
+        if (!assignment.getCourse().hasRole(session.user, CourseRole.TEACHING_ASSISTANT)) return notStaff(request);
+        final String fileName = FileTransfers.requireUpload(session, request);
+        final StoredFile file = FileTransfers.store(db, session, fileName, FileStore.Owner.ASSIGNMENTS, assignment.id, assignment.getFiles());
+        return Response.ok(request, assignment.addFile(file).toJson());
+    }
+
+    public Response downloadFile(Session session, Request request) {
+        if (!session.isLoggedIn()) return request.notLoggedIn();
+        final Assignment assignment = db.assignmentRepository.findById(request.field("id").getAsLong());
+        if (assignment == null) return assignmentNotFound(request);
+        if (!assignment.getCourse().hasRole(session.user, CourseRole.GUEST)) return notCourseMember(request);
+        final StoredFile file = assignment.findFile(request.field("name").getAsString());
+        if (file == null) return fileNotFound(request);
+        FileTransfers.offerDownload(db, session, FileStore.Owner.ASSIGNMENTS, assignment.id, file);
+        return Response.ok(request, file.toJson());
+    }
+
+    public Response deleteFile(Session session, Request request) {
+        if (!session.isLoggedIn()) return request.notLoggedIn();
+        final Assignment assignment = db.assignmentRepository.findById(request.field("id").getAsLong());
+        if (assignment == null) return assignmentNotFound(request);
+        if (!assignment.getCourse().hasRole(session.user, CourseRole.TEACHING_ASSISTANT)) return notStaff(request);
+        if (assignment.removeFile(request.field("name").getAsString()) == null) return fileNotFound(request);
+        return Response.ok(request, assignment.toJson());
+    }
+
+    private static Response fileNotFound(Request request) {
+        return Response.error(request, Status.NOT_FOUND, "File not found.");
+    }
+
+    private static Response notStaff(Request request) {
+        return Response.error(request, Status.FORBIDDEN, "Only teaching assistants and above can manage assignment files.");
     }
 
     private static String optionalString(Request request, String name) {

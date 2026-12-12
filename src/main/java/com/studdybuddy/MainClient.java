@@ -17,11 +17,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
 
 public class MainClient {
+    private static final Path DOWNLOADS = Path.of("downloads");
     private static final String HELP = resource("/help/intro.txt").strip() + "\n\n" + resource("/help/commands.txt").strip();
 
     public static void main(String[] args) {
@@ -45,24 +48,45 @@ public class MainClient {
                     continue;
                 }
 
-                final Request request;
+                Request request;
+                final Path upload;
                 try {
                     request = parse(line);
-                } catch (IllegalArgumentException e) {
+                    upload = takeFile(request);
+                    if (upload != null) request = new Request(request.command(), request.data(), Files.size(upload));
+                } catch (IllegalArgumentException | IOException e) {
                     System.out.println(e.getMessage());
                     continue;
                 }
 
-                final Response response = link.exchange(request);
-                if (response == null) {
+                final ServerLink.Reply reply = link.transfer(request, upload, DOWNLOADS);
+                if (reply.response() == null) {
                     System.out.println("Server closed the connection.");
                     return;
                 }
-                print(response);
+                print(reply.response());
+                if (reply.savedFile() != null) System.out.println("Saved to " + reply.savedFile());
             }
         } catch (IOException e) {
             System.out.println("Connection error: " + e.getMessage());
         }
+    }
+
+    private static Path takeFile(Request request) throws IOException {
+        final JsonObject data = request.data().getAsJsonObject();
+        final JsonElement file = data.remove("file");
+        if (file == null) return null;
+        final Path path = Path.of(file.getAsString());
+        if (!Files.isRegularFile(path)) throw new IllegalArgumentException("No such file: " + path);
+        if (Files.size(path) > Protocol.MAX_ATTACHMENT_BYTES) {
+            throw new IllegalArgumentException("File too large (max " + Protocol.MAX_ATTACHMENT_BYTES / (1024 * 1024) + " MB).");
+        }
+        final String name = path.getFileName().toString();
+        if (!Protocol.isValidFileName(name)) {
+            throw new IllegalArgumentException("Invalid file name '" + name + "': use letters, digits, spaces and . _ ( ) - only, starting with a letter or digit.");
+        }
+        data.addProperty("fileName", name);
+        return path;
     }
 
     private static String resource(String path) {

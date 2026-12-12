@@ -6,16 +6,25 @@ import com.google.gson.JsonNull;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-public record Request(int requestId, Command command, JsonElement data) implements Message {
+public record Request(int requestId, Command command, JsonElement data, long attachmentSize) implements Message {
     private static final AtomicInteger ID_GENERATOR = new AtomicInteger(0);
 
     public Request {
         if (command == null) throw new IllegalArgumentException("Missing Command");
         if (data == null) data = JsonNull.INSTANCE;
+        if (attachmentSize < 0) throw new IllegalArgumentException("Invalid attachmentSize.");
+    }
+
+    public Request(int requestId, Command command, JsonElement data) {
+        this(requestId, command, data, 0);
     }
 
     public Request(Command command, JsonElement data) {
         this(ID_GENERATOR.getAndIncrement(), command, data);
+    }
+
+    public Request(Command command, JsonElement data, long attachmentSize) {
+        this(ID_GENERATOR.getAndIncrement(), command, data, attachmentSize);
     }
 
     public JsonElement field(String name) {

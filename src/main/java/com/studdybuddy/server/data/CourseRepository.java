@@ -24,8 +24,12 @@ public class CourseRepository implements Repository<Course> {
         return List.copyOf(courses);
     }
 
-    public synchronized void syncIdGenerator() {
-        long next = 0;
+    public long nextId() {
+        return ID_GENERATOR.get();
+    }
+
+    public synchronized void restoreIds(long saved) {
+        long next = saved;
         for (Course course : courses) next = Math.max(next, course.id + 1);
         ID_GENERATOR.set(next);
     }

@@ -22,15 +22,21 @@ Logged-in users
 Course members (student, overseer, guest)
   select_course             id=
   select_assignment         id=  or  courseId=
+  download_assignment_file  id= name=                  saves it to downloads/
   select_submission_box     id=  or  assignmentId=
-  insert_submission         submissionBoxId= text=     must be in the box
+  insert_submission         submissionBoxId= text= and/or file=   must be in the box
+  upload_submission_file    id= file=                  must be in the box
   select_submission         id=  or  submissionBoxId=
+  download_submission_file  id= name=                  box members and staff
+  delete_submission_file    id= name=                  must be in the box
   delete_submission         id=                        must be in the box
   select_grade              id=  or  submissionId=
 
 Teaching assistants
   update_course             id= (name=)
   update_assignment         id= (name=) (description=) (dueDate=)
+  upload_assignment_file    id= file=
+  delete_assignment_file    id= name=
   insert_submission_box     assignmentId= (userIds=[...])
   update_submission_box     id= userIds=[...]
   delete_submission_box     id=
@@ -63,6 +69,10 @@ Organization owner
   update_org_member         id= role=OWNER             transfers ownership
 
 Values
+  file          a path on your computer, e.g. file=./essay.pdf (max 50 MB)
+                its name may use letters, digits, spaces and . _ ( ) - (starting with a letter or digit);
+                if the name is taken, a number is added: essay (1).pdf
+  name          a file's name as shown in its parent's "files" list; quote it if it has spaces
   dueDate       ISO-8601 instant, e.g. 2026-12-31T23:59:00Z
   status        INVITED, ACTIVE, INACTIVE, BANNED (default INVITED)
   org role      OWNER, ADMIN, TEACHER, TEACHING_ASSISTANT, STUDENT, GUEST

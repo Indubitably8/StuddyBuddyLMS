@@ -6,6 +6,7 @@ import com.studdybuddy.protocol.Request;
 import com.studdybuddy.protocol.Response;
 import com.studdybuddy.protocol.Status;
 import com.studdybuddy.server.data.Database;
+import com.studdybuddy.server.data.FileStore;
 import com.studdybuddy.server.handlers.AssignmentHandler;
 import com.studdybuddy.server.handlers.ConnectionHandler;
 import com.studdybuddy.server.handlers.CourseHandler;
@@ -76,6 +77,9 @@ public class Dispatcher {
         dispatcher.register(Command.SELECT_ASSIGNMENT, assignmentHandler::selectAssignment);
         dispatcher.register(Command.UPDATE_ASSIGNMENT, assignmentHandler::updateAssignment);
         dispatcher.register(Command.DELETE_ASSIGNMENT, assignmentHandler::deleteAssignment);
+        dispatcher.register(Command.UPLOAD_ASSIGNMENT_FILE, assignmentHandler::uploadFile);
+        dispatcher.register(Command.DOWNLOAD_ASSIGNMENT_FILE, assignmentHandler::downloadFile);
+        dispatcher.register(Command.DELETE_ASSIGNMENT_FILE, assignmentHandler::deleteFile);
 
         final SubmissionBoxHandler submissionBoxHandler = new SubmissionBoxHandler(database);
         dispatcher.register(Command.INSERT_SUBMISSION_BOX, submissionBoxHandler::insertBox);
@@ -88,6 +92,9 @@ public class Dispatcher {
         dispatcher.register(Command.INSERT_SUBMISSION, submissionHandler::insertSubmission);
         dispatcher.register(Command.SELECT_SUBMISSION, submissionHandler::selectSubmission);
         dispatcher.register(Command.DELETE_SUBMISSION, submissionHandler::deleteSubmission);
+        dispatcher.register(Command.UPLOAD_SUBMISSION_FILE, submissionHandler::uploadFile);
+        dispatcher.register(Command.DOWNLOAD_SUBMISSION_FILE, submissionHandler::downloadFile);
+        dispatcher.register(Command.DELETE_SUBMISSION_FILE, submissionHandler::deleteFile);
 
         final GradeHandler gradeHandler = new GradeHandler(database);
         dispatcher.register(Command.INSERT_GRADE, gradeHandler::insertGrade);
@@ -96,6 +103,10 @@ public class Dispatcher {
         dispatcher.register(Command.DELETE_GRADE, gradeHandler::deleteGrade);
 
         return dispatcher;
+    }
+
+    public FileStore fileStore() {
+        return database.fileStore;
     }
 
     public void register(Command command, Handler handler) {

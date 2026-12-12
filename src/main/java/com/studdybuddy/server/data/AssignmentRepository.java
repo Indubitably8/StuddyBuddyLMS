@@ -22,8 +22,12 @@ public class AssignmentRepository implements Repository<Assignment> {
         return List.copyOf(assignments);
     }
 
-    public synchronized void syncIdGenerator() {
-        long next = 0;
+    public long nextId() {
+        return ID_GENERATOR.get();
+    }
+
+    public synchronized void restoreIds(long saved) {
+        long next = saved;
         for (Assignment assignment : assignments) next = Math.max(next, assignment.id + 1);
         ID_GENERATOR.set(next);
     }

@@ -2,10 +2,12 @@ package com.studdybuddy;
 
 import com.google.gson.JsonObject;
 import com.studdybuddy.protocol.Command;
+import com.studdybuddy.protocol.Protocol;
 import com.studdybuddy.protocol.Request;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,6 +15,16 @@ class ProtocolTest {
     @Test
     void everyCommandIsFoundByItsId() {
         for (Command command : Command.values()) assertEquals(command, Command.fromId(command.id));
+    }
+
+    @Test
+    void fileNamesAreChecked() {
+        for (String good : new String[] {"essay.pdf", "Essay (1).pdf", "my_notes-v2.txt", "README", "console.log"}) {
+            assertTrue(Protocol.isValidFileName(good), good);
+        }
+        for (String bad : new String[] {"", ".hidden", "../x", "a/b", "a\\b", "a:b", "CON", "nul.txt", "Com1.pdf", "trailing.", "trailing ", "x".repeat(121), null}) {
+            assertFalse(Protocol.isValidFileName(bad), String.valueOf(bad));
+        }
     }
 
     @Test

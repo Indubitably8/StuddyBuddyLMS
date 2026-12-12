@@ -22,8 +22,12 @@ public class SubmissionRepository implements Repository<Submission> {
         return List.copyOf(submissions);
     }
 
-    public synchronized void syncIdGenerator() {
-        long next = 0;
+    public long nextId() {
+        return ID_GENERATOR.get();
+    }
+
+    public synchronized void restoreIds(long saved) {
+        long next = saved;
         for (Submission submission : submissions) next = Math.max(next, submission.id + 1);
         ID_GENERATOR.set(next);
     }
@@ -38,9 +42,9 @@ public class SubmissionRepository implements Repository<Submission> {
         return null;
     }
 
-    public synchronized Submission createSubmission(SubmissionBox submissionBox, String text) {
-        if (text == null || text.isEmpty()) throw new IllegalArgumentException("Missing text.");
-        final Submission submission = new Submission(ID_GENERATOR.getAndIncrement(), submissionBox, text, Instant.now());
+    public synchronized Submission createSubmission(SubmissionBox submissionBox, String text, boolean withFile) {
+        if ((text == null || text.isEmpty()) && !withFile) throw new IllegalArgumentException("Missing text or file.");
+        final Submission submission = new Submission(ID_GENERATOR.getAndIncrement(), submissionBox, text, Instant.now(), List.of());
         submissions.add(submission);
         submissionBox.addSubmission(submission);
         return submission;

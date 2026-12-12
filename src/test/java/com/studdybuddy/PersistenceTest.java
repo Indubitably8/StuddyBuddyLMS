@@ -6,10 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static com.studdybuddy.TestServer.userId;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,7 +23,7 @@ class PersistenceTest {
     @Test
     void reloadRestoresEverything() throws IOException {
         final Path file = dir.resolve("data.json");
-        final TestServer first = new TestServer(Database.open(file));
+        final TestServer first = new TestServer(Database.open(dir));
         final Session owner = first.user("owner");
         final Session teacher = first.user("teacher");
         final Session student = first.user("student");
@@ -40,7 +42,7 @@ class PersistenceTest {
         assertFalse(saved.contains("\"pw\""));
         assertTrue(saved.contains("$argon2id$"));
 
-        final TestServer second = new TestServer(Database.open(file));
+        final TestServer second = new TestServer(Database.open(dir));
         second.db.markDirty();
         second.db.saveIfDirty();
         assertEquals(saved, Files.readString(file));
@@ -63,11 +65,44 @@ class PersistenceTest {
     }
 
     @Test
+    void deletedIdsAreNeverReusedAfterReload() throws IOException {
+        final TestServer first = new TestServer(Database.open(dir));
+        final Session owner = first.user("owner");
+        final long orgId = first.id(owner, "insert_org name=School");
+        first.id(owner, "insert_course orgId=" + orgId + " name=Math");
+        final long newest = first.id(owner, "insert_course orgId=" + orgId + " name=Art");
+        first.ok(owner, "delete_course id=" + newest);
+        first.db.save();
+
+        final TestServer second = new TestServer(Database.open(dir));
+        final Session ownerAgain = second.session();
+        second.ok(ownerAgain, "login username=owner password=pw");
+        assertEquals(newest + 1, second.id(ownerAgain, "insert_course orgId=" + orgId + " name=Music"));
+    }
+
+    @Test
+    void filesSurviveReload() throws IOException {
+        final TestServer first = new TestServer(Database.open(dir));
+        final Session owner = first.user("owner");
+        final long orgId = first.id(owner, "insert_org name=School");
+        final long courseId = first.id(owner, "insert_course orgId=" + orgId + " name=Math");
+        final long assignmentId = first.id(owner, "insert_assignment courseId=" + courseId + " name=HW");
+        final byte[] handout = "chapter 1".getBytes(StandardCharsets.UTF_8);
+        first.upload(owner, "upload_assignment_file id=" + assignmentId + " fileName=handout.txt", handout);
+        first.db.save();
+
+        final TestServer second = new TestServer(Database.open(dir));
+        final Session ownerAgain = second.session();
+        second.ok(ownerAgain, "login username=owner password=pw");
+        assertArrayEquals(handout, second.download(ownerAgain, "download_assignment_file id=" + assignmentId + " name=handout.txt"));
+    }
+
+    @Test
     void missingFileStartsEmpty() throws IOException {
-        final Path file = dir.resolve("missing.json");
-        final Database database = Database.open(file);
+        final Path folder = dir.resolve("missing");
+        final Database database = Database.open(folder);
         assertTrue(database.userRepository.all().isEmpty());
         database.saveIfDirty();
-        assertFalse(Files.exists(file));
+        assertFalse(Files.exists(folder.resolve("data.json")));
     }
 }

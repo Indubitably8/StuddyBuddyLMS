@@ -57,7 +57,15 @@ public enum Command {
     INSERT_GRADE(41, "Insert Grade", true),
     SELECT_GRADE(42, "Select Grade", false),
     UPDATE_GRADE(43, "Update Grade", true),
-    DELETE_GRADE(44, "Delete Grade", true);
+    DELETE_GRADE(44, "Delete Grade", true),
+
+    UPLOAD_ASSIGNMENT_FILE(45, "Upload Assignment File", true),
+    DOWNLOAD_ASSIGNMENT_FILE(46, "Download Assignment File", false),
+    DELETE_ASSIGNMENT_FILE(47, "Delete Assignment File", true),
+
+    UPLOAD_SUBMISSION_FILE(48, "Upload Submission File", true),
+    DOWNLOAD_SUBMISSION_FILE(49, "Download Submission File", false),
+    DELETE_SUBMISSION_FILE(50, "Delete Submission File", true);
 
     private static final Map<Integer, Command> BY_ID = indexById();
 

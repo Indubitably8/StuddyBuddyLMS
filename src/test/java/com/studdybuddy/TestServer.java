@@ -10,6 +10,9 @@ import com.studdybuddy.server.Dispatcher;
 import com.studdybuddy.server.Session;
 import com.studdybuddy.server.data.Database;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -30,6 +33,24 @@ final class TestServer {
 
     Response send(Session session, String line) {
         return dispatcher.dispatch(session, MainClient.parse(line));
+    }
+
+    Response upload(Session session, String line, byte[] bytes) throws IOException {
+        final Path temp = db.fileStore.newTemp();
+        Files.write(temp, bytes);
+        session.setUpload(temp);
+        try {
+            return send(session, line);
+        } finally {
+            session.setUpload(null);
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    byte[] download(Session session, String line) throws IOException {
+        final Response response = send(session, line);
+        assertEquals(Status.OK, response.status(), () -> line + " -> " + response.message());
+        return Files.readAllBytes(session.takeDownload());
     }
 
     JsonObject ok(Session session, String line) {

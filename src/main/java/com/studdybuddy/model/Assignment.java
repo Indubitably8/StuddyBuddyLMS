@@ -13,19 +13,21 @@ public class Assignment {
     private String description;
     private Instant dueDate;
     private int version;
+    private final List<StoredFile> files = new ArrayList<>();
     private final List<SubmissionBox> submissionBoxes = new ArrayList<>();
 
     public Assignment(long id, Course course, String name, String description, Instant dueDate) {
-        this(id, course, name, description, dueDate, 1);
+        this(id, course, name, description, dueDate, 1, List.of());
     }
 
-    public Assignment(long id, Course course, String name, String description, Instant dueDate, int version) {
+    public Assignment(long id, Course course, String name, String description, Instant dueDate, int version, List<StoredFile> files) {
         this.id = id;
         this.course = course;
         this.name = name;
         this.description = description;
         this.dueDate = dueDate;
         this.version = version;
+        this.files.addAll(files);
     }
 
     public synchronized Assignment update(String name, String description, Instant dueDate) {
@@ -60,6 +62,28 @@ public class Assignment {
         return version;
     }
 
+    public synchronized List<StoredFile> getFiles() {
+        return List.copyOf(files);
+    }
+
+    public synchronized StoredFile findFile(String name) {
+        return StoredFile.find(files, name);
+    }
+
+    public synchronized Assignment addFile(StoredFile file) {
+        files.add(file);
+        version++;
+        return this;
+    }
+
+    public synchronized StoredFile removeFile(String name) {
+        final StoredFile file = StoredFile.find(files, name);
+        if (file == null) return null;
+        files.remove(file);
+        version++;
+        return file;
+    }
+
     public synchronized void addSubmissionBox(SubmissionBox submissionBox) {
         submissionBoxes.add(submissionBox);
     }
@@ -80,6 +104,7 @@ public class Assignment {
         json.addProperty("description", description);
         json.addProperty("dueDate", dueDate == null ? null : dueDate.toString());
         json.addProperty("version", version);
+        json.add("files", StoredFile.toJson(files));
         return json;
     }
 }

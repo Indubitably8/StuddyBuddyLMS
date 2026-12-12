@@ -22,8 +22,12 @@ public class SubmissionBoxRepository implements Repository<SubmissionBox> {
         return List.copyOf(submissionBoxes);
     }
 
-    public synchronized void syncIdGenerator() {
-        long next = 0;
+    public long nextId() {
+        return ID_GENERATOR.get();
+    }
+
+    public synchronized void restoreIds(long saved) {
+        long next = saved;
         for (SubmissionBox submissionBox : submissionBoxes) next = Math.max(next, submissionBox.id + 1);
         ID_GENERATOR.set(next);
     }

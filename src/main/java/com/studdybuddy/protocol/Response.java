@@ -4,10 +4,15 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 
-public record Response(int requestId, Command command, Status status, String message, JsonElement data) implements Message {
+public record Response(int requestId, Command command, Status status, String message, JsonElement data, long attachmentSize) implements Message {
     public Response {
         if (status == null) throw new IllegalArgumentException("Missing Status");
         if (data == null) data = JsonNull.INSTANCE;
+        if (attachmentSize < 0) throw new IllegalArgumentException("Invalid attachmentSize.");
+    }
+
+    public Response(int requestId, Command command, Status status, String message, JsonElement data) {
+        this(requestId, command, status, message, data, 0);
     }
 
     public static Response of(Request request, Status status, String message, JsonElement data) {
@@ -26,5 +31,9 @@ public record Response(int requestId, Command command, Status status, String mes
 
     public static Response error(Request request, Status status, String message) {
         return new Response(request.requestId(), request.command(), status, message, null);
+    }
+
+    public Response withAttachment(long size) {
+        return new Response(requestId, command, status, message, data, size);
     }
 }

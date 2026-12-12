@@ -15,8 +15,12 @@ public class UserRepository implements Repository<User> {
         return List.copyOf(users);
     }
 
-    public synchronized void syncIdGenerator() {
-        long next = 0;
+    public long nextId() {
+        return ID_GENERATOR.get();
+    }
+
+    public synchronized void restoreIds(long saved) {
+        long next = saved;
         for (User user : users) next = Math.max(next, user.id + 1);
         ID_GENERATOR.set(next);
     }
