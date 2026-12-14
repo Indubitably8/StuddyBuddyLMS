@@ -280,3 +280,32 @@ File names are limited to a safe character set (no accents or other non-ASCII le
 The client is strictly request-response: `ServerLink` sends one message and waits for its reply, so the server can't push anything (like a new invitation or grade) to a client.
 The role-grouped command list in `help/commands.txt` is written by hand, so it has to be updated whenever a handler's permission checks change.
 Each of these sits behind the connection, the client, or a single handler class, so they can be fixed later without restructuring anything.
+
+## 8. AI use disclosure
+
+**File sharing (Silver layer, commit "File Sharing (Silver Tier Complete)", December 2026).**
+This stretch-layer work was done with **Claude Code** (Anthropic's coding assistant, running the Claude Opus 5.5 model) in my local repository.
+
+*Decisions I made* (the assistant laid out options; I chose):
+- Sending files as raw bytes after a JSON message, rather than `ObjectOutputStream` or base64 inside the JSON.
+- Files on both assignments and submissions, with any number of files on each.
+- Storing files in folders named after their parent (`data/files/assignments/<id>/`, `data/files/submissions/<id>/`) and identifying a file by its parent plus its name.
+- Checking file names with a regular expression, and adding a number (`essay (1).pdf`) instead of overwriting.
+- Persisting each repository's next id in `data.json` for every repository, not just the file-owning ones.
+- Letting box members add and remove submission files at any time, with a `createdAt` on each file.
+- Moving all server data into a `data/` folder, and bumping the protocol version to 2.
+
+*What the assistant did:*
+- **Design input:** explained why `ObjectOutputStream` would conflict with the line-based JSON `Connection` and with the README's deserialization concern, and proposed the binary-frame format and the save-then-clean-up approach to deleting files.
+- **Code:** wrote the implementation:
+  - `attachmentSize` on `Message`, `Request`, and `Response`
+  - the byte-stream rewrite of `Connection`
+  - upload and download handling in `ClientSession` and `Session`
+  - `FileStore`, `StoredFile`, and `FileTransfers`
+  - the file lists on `Assignment` and `Submission`
+  - the six file commands and their handlers
+  - `ServerLink.transfer` and the `file=` option in `MainClient`
+  - `Protocol.FILE_NAME_PATTERN`
+  - `nextIds` saving and loading in `Database`, and `restoreIds()` in each repository
+- **Tests:** wrote `FileTransferTest`, the new `PersistenceTest` and `ProtocolTest` cases, and the `TestServer` upload/download helpers, and ran end-to-end checks with a live server and clients.
+- **Docs:** updated the help text (`help/commands.txt`) and the README sections on the protocol, data layer, models, client, design decisions, project tiers, and known limitations.
